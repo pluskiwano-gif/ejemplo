@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  # Base de datos PostgreSQL
+  db:
+    image: postgres:15-alpine
+    container_name: cuponera_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: cuponera_recaudo
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    networks:
+      - cuponera_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cuponera_backend
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DB_USER: postgres
+      DB_HOST: db
+      DB_NAME: cuponera_recaudo
+      DB_PASSWORD: postgres123
+      DB_PORT: 5432
+      JWT_SECRET: desarrollo_secret_key_cambiar_en_produccion
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cuponera_network
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    command: sh -c "sleep 5 && node create-users.js && npm run dev"
+
+  # Frontend (Nginx sirviendo HTML estático)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cuponera_frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    networks:
+      - cuponera_network
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+
+volumes:
+  postgres_data:
+
+networks:
+  cuponera_network:
+    driver: bridge
